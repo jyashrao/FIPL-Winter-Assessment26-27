@@ -177,3 +177,52 @@ Do not add code, screenshots, notebooks or other files inside `submission/`. You
 4. **Honest reporting.** If something does not work, say so in your report. Honest engineering and clear reasoning are valued more than artificially impressive results.
 
 This assignment tests how you approach a real-world AI engineering problem. A perfect, production-ready system is not expected. We want to see whether you can break down a problem, make sensible technical decisions, build a working solution, evaluate it honestly and understand its limitations.
+
+---
+
+## 8. Solution Setup & Usage (Fresh Clone)
+
+### Prerequisites
+- Python 3.10+ (tested on Python 3.14)
+- A Google Gemini API key (optional — if omitted, the system falls back cleanly to local hybrid retrieval + deterministic triage rules with `cost_usd = 0`)
+
+### Install & Configure
+```bash
+pip install -r requirements.txt
+cp .env.example .env   # On Windows PowerShell: Copy-Item .env.example .env
+# Edit .env and set GEMINI_API_KEY and CANDIDATE_NAME
+```
+
+### Run Commands
+```bash
+# 1. Build the hybrid + knowledge-graph search index (repeatable)
+python -m solution index --tickets data/tickets/past_tickets.json
+
+# 2. Predict on a JSONL file of tickets
+python -m solution predict --input my_tickets.jsonl --output predictions.jsonl
+
+# 3. Evaluate on practice tickets and write submission/metrics.json
+python -m solution evaluate --gold data/tickets/practice_tickets.json --out submission/metrics.json
+
+# 4. View one ticket under R5 role-based access control
+python -m solution view --predictions predictions.jsonl --ticket-id T-90001 --role client
+python -m solution view --predictions predictions.jsonl --ticket-id T-90001 --role support
+python -m solution view --predictions predictions.jsonl --ticket-id T-90001 --role developer --user dev_17 --assigned-to dev_17
+```
+
+Use `--no-cache` on `predict` or `evaluate` to bypass `.cache/` and measure fresh API latency and token cost.
+
+### Tests
+```bash
+python -m unittest discover -s tests -v
+```
+
+### Module Layout
+- `solution/config.py` — environment & `.env` loader, pricing, constants
+- `solution/security.py` — PII masking, prompt-injection detection, technical-detail scrubber, and strict R5 role-gated `view` projection
+- `solution/knowledge_graph.py` — GraphRAG links across error codes, components, modules, past tickets, and module notes (infers module instead of trusting noisy portal selections)
+- `solution/retrieval.py` — Hybrid retrieval combining BM25, word/char TF-IDF, optional Gemini dense embeddings, and GraphRAG proximity fused with Reciprocal Rank Fusion (RRF)
+- `solution/llm.py` — Gemini REST client (`httpx`) with structured JSON output, retries, cost/token telemetry, and disk caching
+- `solution/pipeline.py` — end-to-end ticket processing, citation validation against real KB IDs, honest evidence-based confidence, and safe error fallback
+- `solution/evaluate.py` — exact 5-metric evaluator matching `validation/VALIDATION.md`
+- `solution/__main__.py` — CLI entry point for `index`, `predict`, `evaluate`, `view`
